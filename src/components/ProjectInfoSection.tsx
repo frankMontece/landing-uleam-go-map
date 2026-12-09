@@ -1,0 +1,77 @@
+import { ExternalLink } from 'lucide-react';
+import informationImg from '../assets/information.webp';
+import { OFFICIAL_REPO_URL } from '../constants/appData';
+
+export function ProjectInfoSection() {
+  return (
+    <section
+      id="informacion"
+      className="scroll-mt-20 border-t border-white/5 bg-slate-mid py-14 sm:py-20"
+      aria-labelledby="info-heading"
+    >
+      <div className="mx-auto max-w-7xl px-5 sm:px-8">
+        <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
+          {/* Columna izquierda: Imagen cartográfica real ocupando el 100% del ancho */}
+          <div className="w-full lg:col-span-7">
+            <div className="w-full overflow-hidden rounded-2xl border border-white/10 bg-slate-deep shadow-[0_22px_50px_-18px_rgba(0,0,0,0.55)]">
+              <img
+                src={informationImg}
+                alt="Mapa cartográfico del Campus Matriz Manta levantado con QGIS y OpenStreetMap en base de datos SQLite offline"
+                loading="lazy"
+                decoding="async"
+                className="block h-auto w-full object-contain"
+              />
+            </div>
+          </div>
+
+          {/* Columna derecha: Panel de contraste tonal (Información) */}
+          <div className="rounded-2xl bg-slate-panel p-7 sm:p-10 lg:col-span-5">
+            <p className="font-mono text-xs uppercase tracking-wider text-ink-muted">
+              Arquitectura del proyecto
+            </p>
+            <h2
+              id="info-heading"
+              className="mt-2 text-2xl font-semibold tracking-[-0.02em] text-ink-light sm:text-3xl"
+            >
+              Información
+            </h2>
+
+            <p className="mt-4 text-sm leading-7 text-ink-secondary">
+              ULEAM Go Map facilita la orientación y el desplazamiento peatonal dentro del Campus
+              Matriz Manta de la Universidad Laica Eloy Alfaro de Manabí mediante una aplicación
+              Android 100% offline.
+            </p>
+
+            <p className="mt-3 text-sm leading-7 text-ink-secondary">
+              Toda la red peatonal, facultades, bloques, puertas de ingreso y geometrías se
+              almacenan localmente en una base de datos SQLite gestionada con Room, calculando rutas
+              óptimas sin depender de conexión a internet ni servicios externos de mapas.
+            </p>
+
+            <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-white/10 pt-5 font-mono text-xs text-ink-muted">
+              <span>Kotlin</span>
+              <span aria-hidden="true">·</span>
+              <span>Jetpack Compose</span>
+              <span aria-hidden="true">·</span>
+              <span>Room SQLite</span>
+              <span aria-hidden="true">·</span>
+              <span>QGIS</span>
+            </div>
+
+            <div className="mt-6">
+              <a
+                href={OFFICIAL_REPO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 text-sm font-medium text-ink-light underline decoration-white/30 underline-offset-4 transition-colors hover:decoration-white"
+              >
+                <span>WinterPovea/nav-uleam-campus</span>
+                <ExternalLink className="h-4 w-4 text-ink-secondary" aria-hidden="true" />
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

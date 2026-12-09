@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CampusMetrics } from './components/CampusMetrics';
-import { DownloadSection } from './components/DownloadSection';
-import { FeaturesGrid } from './components/FeaturesGrid';
+import { AcademicCredits } from './components/AcademicCredits';
+import { AdvantagesSection } from './components/AdvantagesSection';
+import { CommunityShowcase } from './components/CommunityShowcase';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
+import { MetricsBand } from './components/MetricsBand';
 import { Navbar } from './components/Navbar';
-import { TargetAudience } from './components/TargetAudience';
+import { ProjectInfoSection } from './components/ProjectInfoSection';
 import {
   fetchDownloadCount,
   registerAndGetDownload,
@@ -29,7 +30,7 @@ export function App() {
   useEffect(() => {
     const controller = new AbortController();
 
-    async function loadInitialStats() {
+    async function loadDownloadCount() {
       const { count } = await fetchDownloadCount(controller.signal);
       if (!controller.signal.aborted) {
         setDownloadCount(count);
@@ -37,7 +38,7 @@ export function App() {
       }
     }
 
-    void loadInitialStats();
+    void loadDownloadCount();
 
     return () => {
       controller.abort();
@@ -64,15 +65,15 @@ export function App() {
   }, [isDownloading]);
 
   return (
-    <div className="min-h-svh bg-canvas-soft text-slate-ink">
+    <div className="min-h-svh bg-slate-deep text-ink-light">
       <a
         href="#contenido-principal"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-slate-ink focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-canvas"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-emerald-accent focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-slate-footer"
       >
         Saltar al contenido principal
       </a>
 
-      <Navbar isDownloading={isDownloading} onDownload={handleDownload} />
+      <Navbar />
 
       <main id="contenido-principal">
         <HeroSection
@@ -81,15 +82,14 @@ export function App() {
           isDownloading={isDownloading}
           onDownload={handleDownload}
         />
-        <TargetAudience />
-        <FeaturesGrid />
-        <CampusMetrics />
-        <DownloadSection
-          downloadCount={downloadCount}
-          isLoadingCount={isLoadingCount}
+        <ProjectInfoSection />
+        <AdvantagesSection />
+        <CommunityShowcase
           isDownloading={isDownloading}
           onDownload={handleDownload}
         />
+        <MetricsBand />
+        <AcademicCredits />
       </main>
 
       <Footer />

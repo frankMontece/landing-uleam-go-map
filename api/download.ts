@@ -8,28 +8,74 @@ const MAX_TRACKED_IPS = 1_000;
 const FALLBACK_APK_URL =
   'https://github.com/WinterPovea/nav-uleam-campus/releases/download/v1.0.0/Uleam_Go_Map.apk';
 
+const ALLOWED_DOWNLOAD_HOSTS = new Set([
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+]);
+
 const recentDownloadByIp = new Map<string, number>();
+
+function isSafeDownloadUrl(candidate: string): boolean {
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === 'https:' && ALLOWED_DOWNLOAD_HOSTS.has(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
 
 function resolveDownloadUrl(): string {
   const configuredUrl = process.env.APK_DOWNLOAD_URL?.trim();
-  return configuredUrl && configuredUrl.length > 0 ? configuredUrl : FALLBACK_APK_URL;
+  if (configuredUrl && isSafeDownloadUrl(configuredUrl)) {
+    return configuredUrl;
+  }
+  return FALLBACK_APK_URL;
+}
+
+function extractHeaderValue(header: string | string[] | undefined): string | null {
+  if (typeof header === 'string' && header.trim().length > 0) {
+    return header.split(',')[0].trim();
+  }
+  if (Array.isArray(header) && header.length > 0) {
+    const first = header[0]?.split(',')[0]?.trim();
+    return first && first.length > 0 ? first : null;
+  }
+  return null;
 }
 
 function extractClientIp(req: VercelRequest): string {
-  const forwardedFor = req.headers['x-forwarded-for'];
+  return (
+    extractHeaderValue(req.headers['x-vercel-forwarded-for']) ??
+    extractHeaderValue(req.headers['x-real-ip']) ??
+    extractHeaderValue(req.headers['x-forwarded-for']) ??
+    req.socket?.remoteAddress?.trim() ??
+    'unknown'
+  );
+}
 
-  if (typeof forwardedFor === 'string' && forwardedFor.trim().length > 0) {
-    return forwardedFor.split(',')[0].trim();
+function isCrossSiteRequest(req: VercelRequest): boolean {
+  const fetchSite = extractHeaderValue(req.headers['sec-fetch-site']);
+  if (
+    fetchSite &&
+    fetchSite !== 'same-origin' &&
+    fetchSite !== 'same-site' &&
+    fetchSite !== 'none'
+  ) {
+    return true;
   }
 
-  if (Array.isArray(forwardedFor) && forwardedFor.length > 0) {
-    const firstEntry = forwardedFor[0]?.split(',')[0]?.trim();
-    if (firstEntry) {
-      return firstEntry;
+  const origin = extractHeaderValue(req.headers.origin);
+  const host = extractHeaderValue(req.headers.host);
+  if (origin && host) {
+    try {
+      return new URL(origin).host !== host;
+    } catch {
+      return true;
     }
   }
 
-  return req.socket?.remoteAddress?.trim() || 'unknown';
+  return false;
 }
 
 function pruneExpiredIps(now: number): void {
@@ -45,10 +91,6 @@ function pruneExpiredIps(now: number): void {
 }
 
 function isIpRateLimited(ip: string, now: number): boolean {
-  if (ip === 'unknown') {
-    return false;
-  }
-
   const lastRequestAt = recentDownloadByIp.get(ip);
   if (typeof lastRequestAt === 'number' && now - lastRequestAt < COOLDOWN_WINDOW_MS) {
     return true;
@@ -110,6 +152,14 @@ export default async function handler(
   }
 
   const downloadUrl = resolveDownloadUrl();
+
+  if (isCrossSiteRequest(req)) {
+    return res.status(200).json({
+      count: null,
+      downloadUrl,
+    });
+  }
+
   const clientIp = extractClientIp(req);
   const now = Date.now();
 

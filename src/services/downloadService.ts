@@ -8,6 +8,12 @@ const TRIGGER_DOWNLOAD_ENDPOINT = '/api/download';
 const PUBLIC_FALLBACK_APK_URL =
   'https://github.com/WinterPovea/nav-uleam-campus/releases/download/v1.0.0/Uleam_Go_Map.apk';
 
+const ALLOWED_APK_HOSTS = new Set([
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+]);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -17,6 +23,23 @@ function normalizeCount(value: unknown): number | null {
     return Math.floor(value);
   }
   return null;
+}
+
+function sanitizeDownloadUrl(value: unknown): string {
+  if (typeof value !== 'string') {
+    return PUBLIC_FALLBACK_APK_URL;
+  }
+
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol === 'https:' && ALLOWED_APK_HOSTS.has(parsed.hostname)) {
+      return parsed.toString();
+    }
+  } catch {
+    // Fallback seguro
+  }
+
+  return PUBLIC_FALLBACK_APK_URL;
 }
 
 export async function fetchDownloadCount(
@@ -74,14 +97,9 @@ export async function registerAndGetDownload(): Promise<TriggerDownloadResponse>
       };
     }
 
-    const downloadUrl =
-      typeof payload.downloadUrl === 'string' && payload.downloadUrl.trim().length > 0
-        ? payload.downloadUrl.trim()
-        : PUBLIC_FALLBACK_APK_URL;
-
     return {
       count: normalizeCount(payload.count),
-      downloadUrl,
+      downloadUrl: sanitizeDownloadUrl(payload.downloadUrl),
     };
   } catch {
     return {

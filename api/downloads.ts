@@ -20,7 +20,9 @@ export default async function handler(
   req: VercelRequest,
   res: VercelResponse
 ): Promise<VercelResponse> {
-  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  res.setHeader('CDN-Cache-Control', 'no-store');
+  res.setHeader('Vercel-CDN-Cache-Control', 'no-store');
 
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET');
@@ -28,14 +30,16 @@ export default async function handler(
   }
 
   const supabaseUrl = process.env.SUPABASE_URL;
-  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
+  const supabaseKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SUPABASE_ANON_KEY;
 
-  if (!supabaseUrl || !supabaseAnonKey) {
+  if (!supabaseUrl || !supabaseKey) {
+    console.error('[api/downloads] Missing Supabase environment variables');
     return res.status(200).json({ count: 0 });
   }
 
   try {
-    const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+    const supabase = createClient(supabaseUrl, supabaseKey, {
       auth: {
         persistSession: false,
         autoRefreshToken: false,
@@ -46,16 +50,29 @@ export default async function handler(
       .from('download_stats')
       .select('total_downloads')
       .eq('id', STATS_ROW_ID)
-      .single();
+      .maybeSingle();
 
-    if (error || !data) {
+    if (error) {
+      console.error('[api/downloads] Supabase query error:', {
+        code: error.code,
+        message: error.message,
+      });
+      return res.status(200).json({ count: 0 });
+    }
+
+    if (!data) {
+      console.error('[api/downloads] Stats row not found:', STATS_ROW_ID);
       return res.status(200).json({ count: 0 });
     }
 
     return res.status(200).json({
       count: parseCount(data.total_downloads),
     });
-  } catch {
+  } catch (err) {
+    console.error(
+      '[api/downloads] Unexpected error:',
+      err instanceof Error ? err.message : err
+    );
     return res.status(200).json({ count: 0 });
   }
 }

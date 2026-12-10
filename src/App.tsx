@@ -33,7 +33,7 @@ export function App() {
     async function loadDownloadCount() {
       const { count } = await fetchDownloadCount(controller.signal);
       if (!controller.signal.aborted) {
-        setDownloadCount(count);
+        setDownloadCount((prev) => Math.max(prev, count));
         setIsLoadingCount(false);
       }
     }

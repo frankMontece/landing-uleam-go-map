@@ -12,6 +12,8 @@ import {
   registerAndGetDownload,
 } from './services/downloadService';
 
+const POLLING_INTERVAL_MS = 30_000;
+
 function triggerBrowserDownload(url: string): void {
   const link = document.createElement('a');
   link.href = url;
@@ -27,23 +29,46 @@ export function App() {
   const [isLoadingCount, setIsLoadingCount] = useState<boolean>(true);
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
 
-  useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadDownloadCount() {
-      const { count } = await fetchDownloadCount(controller.signal);
-      if (!controller.signal.aborted) {
-        setDownloadCount((prev) => Math.max(prev, count));
-        setIsLoadingCount(false);
-      }
+  const syncDownloadCount = useCallback(async (signal?: AbortSignal) => {
+    const { count } = await fetchDownloadCount(signal);
+    if (!signal?.aborted) {
+      setDownloadCount((prev) => Math.max(prev, count));
+      setIsLoadingCount(false);
     }
+  }, []);
 
-    void loadDownloadCount();
+  useEffect(() => {
+    let activeController: AbortController | null = null;
+
+    const runSync = () => {
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
+      void syncDownloadCount(controller.signal);
+    };
+
+    runSync();
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        runSync();
+      }
+    }, POLLING_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        runSync();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
-      controller.abort();
+      activeController?.abort();
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, []);
+  }, [syncDownloadCount]);
 
   const handleDownload = useCallback(async () => {
     if (isDownloading) {

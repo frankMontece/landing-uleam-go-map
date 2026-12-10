@@ -3,17 +3,26 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 const STATS_ROW_ID = 'apk_main';
 
-function parseCount(value: unknown): number {
+function parseCount(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
     return Math.floor(value);
   }
   if (typeof value === 'string') {
     const parsed = Number.parseInt(value, 10);
-    if (Number.isFinite(parsed) && parsed >= 0) {
-      return parsed;
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  }
+  if (Array.isArray(value) && value.length > 0) {
+    return parseCount(value[0]);
+  }
+  if (value && typeof value === 'object') {
+    if ('total_downloads' in value) {
+      return parseCount((value as { total_downloads: unknown }).total_downloads);
+    }
+    if ('get_downloads' in value) {
+      return parseCount((value as { get_downloads: unknown }).get_downloads);
     }
   }
-  return 0;
+  return null;
 }
 
 export default async function handler(
@@ -46,27 +55,20 @@ export default async function handler(
       },
     });
 
-    const { data, error } = await supabase
-      .from('download_stats')
-      .select('total_downloads')
-      .eq('id', STATS_ROW_ID)
-      .maybeSingle();
+    const { data, error } = await supabase.rpc('get_downloads', {
+      row_id: STATS_ROW_ID,
+    });
 
     if (error) {
-      console.error('[api/downloads] Supabase query error:', {
+      console.error('[api/downloads] Supabase RPC error:', {
         code: error.code,
         message: error.message,
       });
       return res.status(200).json({ count: 0 });
     }
 
-    if (!data) {
-      console.error('[api/downloads] Stats row not found:', STATS_ROW_ID);
-      return res.status(200).json({ count: 0 });
-    }
-
     return res.status(200).json({
-      count: parseCount(data.total_downloads),
+      count: parseCount(data) ?? 0,
     });
   } catch (err) {
     console.error(

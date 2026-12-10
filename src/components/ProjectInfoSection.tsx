@@ -1,11 +1,82 @@
-import { ExternalLink, Volume2, VolumeX } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { ExternalLink, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import informationImg from '../assets/information.webp';
 import { OFFICIAL_REPO_URL } from '../constants/appData';
 
 export function ProjectInfoSection() {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const userPausedRef = useRef<boolean>(false);
+
   const [isMuted, setIsMuted] = useState<boolean>(true);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    const video = videoRef.current;
+    if (!container || !video) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry) {
+          return;
+        }
+
+        if (!entry.isIntersecting) {
+          video.pause();
+          video.muted = true;
+          setIsPlaying(false);
+          setIsMuted(true);
+          return;
+        }
+
+        if (!userPausedRef.current) {
+          video.muted = true;
+          setIsMuted(true);
+          void video
+            .play()
+            .then(() => {
+              setIsPlaying(true);
+            })
+            .catch(() => {
+              setIsPlaying(false);
+            });
+        }
+      },
+      { threshold: 0.25 }
+    );
+
+    observer.observe(container);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  const handleTogglePlay = () => {
+    const video = videoRef.current;
+    if (!video) {
+      return;
+    }
+
+    if (video.paused) {
+      userPausedRef.current = false;
+      void video
+        .play()
+        .then(() => {
+          setIsPlaying(true);
+        })
+        .catch(() => {
+          setIsPlaying(false);
+        });
+    } else {
+      userPausedRef.current = true;
+      video.pause();
+      setIsPlaying(false);
+    }
+  };
 
   const handleToggleAudio = () => {
     const video = videoRef.current;
@@ -18,7 +89,15 @@ export function ProjectInfoSection() {
     setIsMuted(nextMuted);
 
     if (!nextMuted && video.paused) {
-      void video.play();
+      userPausedRef.current = false;
+      void video
+        .play()
+        .then(() => {
+          setIsPlaying(true);
+        })
+        .catch(() => {
+          setIsPlaying(false);
+        });
     }
   };
 
@@ -30,9 +109,12 @@ export function ProjectInfoSection() {
     >
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
-          {/* Columna izquierda: Video promocional HTML5 ocupando el 100% del ancho */}
+          {/* Columna izquierda: Video promocional vertical 9:16 */}
           <div className="w-full lg:col-span-7">
-            <div className="relative w-full overflow-hidden rounded-2xl border border-white/10 bg-slate-deep shadow-[0_22px_50px_-18px_rgba(0,0,0,0.55)]">
+            <div
+              ref={containerRef}
+              className="relative mx-auto aspect-[9/16] w-full max-w-[300px] overflow-hidden rounded-[28px] border border-white/15 bg-slate-deep shadow-[0_24px_56px_-18px_rgba(0,0,0,0.65)] sm:max-w-[330px]"
+            >
               <video
                 ref={videoRef}
                 src="/promo-uleam-go-map.mp4"
@@ -42,10 +124,28 @@ export function ProjectInfoSection() {
                 loop
                 playsInline
                 preload="metadata"
+                onPlay={() => setIsPlaying(true)}
+                onPause={() => setIsPlaying(false)}
                 aria-label="Video promocional de navegación peatonal offline en ULEAM Go Map"
-                className="block aspect-video h-auto w-full object-cover"
+                className="block h-full w-full object-contain"
               />
 
+              {/* Botón flotante de reproducir / pausar */}
+              <button
+                type="button"
+                onClick={handleTogglePlay}
+                aria-pressed={isPlaying}
+                aria-label={isPlaying ? 'Pausar video' : 'Reproducir video'}
+                className="absolute bottom-4 left-4 z-10 inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-slate-deep/85 text-ink-light shadow-lg backdrop-blur-md transition-colors hover:border-white/30 hover:bg-slate-panel focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-accent"
+              >
+                {isPlaying ? (
+                  <Pause className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Play className="h-4 w-4 translate-x-0.5 text-emerald-accent" aria-hidden="true" />
+                )}
+              </button>
+
+              {/* Botón flotante de audio */}
               <button
                 type="button"
                 onClick={handleToggleAudio}

@@ -1,8 +1,27 @@
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, Volume2, VolumeX } from 'lucide-react';
+import { useRef, useState } from 'react';
 import informationImg from '../assets/information.webp';
 import { OFFICIAL_REPO_URL } from '../constants/appData';
 
 export function ProjectInfoSection() {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [isMuted, setIsMuted] = useState<boolean>(true);
+
+  const handleToggleAudio = () => {
+    const video = videoRef.current;
+    if (!video) {
+      return;
+    }
+
+    const nextMuted = !isMuted;
+    video.muted = nextMuted;
+    setIsMuted(nextMuted);
+
+    if (!nextMuted && video.paused) {
+      void video.play();
+    }
+  };
+
   return (
     <section
       id="informacion"
@@ -11,16 +30,39 @@ export function ProjectInfoSection() {
     >
       <div className="mx-auto max-w-7xl px-5 sm:px-8">
         <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
-          {/* Columna izquierda: Imagen cartográfica real ocupando el 100% del ancho */}
+          {/* Columna izquierda: Video promocional HTML5 ocupando el 100% del ancho */}
           <div className="w-full lg:col-span-7">
-            <div className="w-full overflow-hidden rounded-2xl border border-white/10 bg-slate-deep shadow-[0_22px_50px_-18px_rgba(0,0,0,0.55)]">
-              <img
-                src={informationImg}
-                alt="Mapa cartográfico del Campus Matriz Manta levantado con QGIS y OpenStreetMap en base de datos SQLite offline"
-                loading="lazy"
-                decoding="async"
-                className="block h-auto w-full object-contain"
+            <div className="relative w-full overflow-hidden rounded-2xl border border-white/10 bg-slate-deep shadow-[0_22px_50px_-18px_rgba(0,0,0,0.55)]">
+              <video
+                ref={videoRef}
+                src="/promo-uleam-go-map.mp4"
+                poster={informationImg}
+                autoPlay
+                muted={isMuted}
+                loop
+                playsInline
+                preload="metadata"
+                aria-label="Video promocional de navegación peatonal offline en ULEAM Go Map"
+                className="block aspect-video h-auto w-full object-cover"
               />
+
+              <button
+                type="button"
+                onClick={handleToggleAudio}
+                aria-pressed={!isMuted}
+                aria-label={
+                  isMuted
+                    ? 'Activar sonido del video promocional'
+                    : 'Silenciar video promocional'
+                }
+                className="absolute bottom-4 right-4 z-10 inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-slate-deep/85 text-ink-light shadow-lg backdrop-blur-md transition-colors hover:border-white/30 hover:bg-slate-panel focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-accent"
+              >
+                {isMuted ? (
+                  <VolumeX className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Volume2 className="h-4 w-4 text-emerald-accent" aria-hidden="true" />
+                )}
+              </button>
             </div>
           </div>
 

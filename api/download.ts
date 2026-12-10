@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 const STATS_ROW_ID = 'apk_main';
-const COOLDOWN_WINDOW_MS = 30_000;
+const COOLDOWN_WINDOW_MS = 600_000;
 const RPC_TIMEOUT_MS = 4_000;
-const MAX_TRACKED_IPS = 1_000;
+const MAX_TRACKED_HASHES = 1_000;
 const FALLBACK_APK_URL =
   'https://github.com/WinterPovea/nav-uleam-campus/releases/download/v1.0.0/Uleam_Go_Map.apk';
 
@@ -14,7 +15,8 @@ const ALLOWED_DOWNLOAD_HOSTS = new Set([
   'release-assets.githubusercontent.com',
 ]);
 
-const recentDownloadByIp = new Map<string, number>();
+const recentDownloadByHash = new Map<string, number>();
+let lastKnownCount: number | null = null;
 
 function isSafeDownloadUrl(candidate: string): boolean {
   try {
@@ -54,6 +56,12 @@ function extractClientIp(req: VercelRequest): string {
   );
 }
 
+function buildAnonymousClientHash(req: VercelRequest): string {
+  const ip = extractClientIp(req);
+  const userAgent = extractHeaderValue(req.headers['user-agent']) ?? 'unknown';
+  return createHash('sha256').update(`${ip}|${userAgent}`).digest('hex');
+}
+
 function isCrossSiteRequest(req: VercelRequest): boolean {
   const fetchSite = extractHeaderValue(req.headers['sec-fetch-site']);
   if (
@@ -78,27 +86,35 @@ function isCrossSiteRequest(req: VercelRequest): boolean {
   return false;
 }
 
-function pruneExpiredIps(now: number): void {
-  if (recentDownloadByIp.size <= MAX_TRACKED_IPS) {
-    return;
+function pruneTrackedHashes(now: number): void {
+  for (const [hash, timestamp] of recentDownloadByHash.entries()) {
+    if (now - timestamp >= COOLDOWN_WINDOW_MS) {
+      recentDownloadByHash.delete(hash);
+    }
   }
 
-  for (const [ip, timestamp] of recentDownloadByIp.entries()) {
-    if (now - timestamp >= COOLDOWN_WINDOW_MS) {
-      recentDownloadByIp.delete(ip);
+  while (recentDownloadByHash.size >= MAX_TRACKED_HASHES) {
+    const oldestKey = recentDownloadByHash.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
     }
+    recentDownloadByHash.delete(oldestKey);
   }
 }
 
-function isIpRateLimited(ip: string, now: number): boolean {
-  const lastRequestAt = recentDownloadByIp.get(ip);
+function isHashInCooldown(clientHash: string, now: number): boolean {
+  const lastRequestAt = recentDownloadByHash.get(clientHash);
   if (typeof lastRequestAt === 'number' && now - lastRequestAt < COOLDOWN_WINDOW_MS) {
     return true;
   }
-
-  pruneExpiredIps(now);
-  recentDownloadByIp.set(ip, now);
   return false;
+}
+
+function recordClientHash(clientHash: string, now: number): void {
+  if (recentDownloadByHash.size >= MAX_TRACKED_HASHES) {
+    pruneTrackedHashes(now);
+  }
+  recentDownloadByHash.set(clientHash, now);
 }
 
 function parseRpcCount(payload: unknown): number | null {
@@ -115,8 +131,13 @@ function parseRpcCount(payload: unknown): number | null {
     return parseRpcCount(payload[0]);
   }
 
-  if (payload && typeof payload === 'object' && 'total_downloads' in payload) {
-    return parseRpcCount((payload as { total_downloads: unknown }).total_downloads);
+  if (payload && typeof payload === 'object') {
+    if ('total_downloads' in payload) {
+      return parseRpcCount((payload as { total_downloads: unknown }).total_downloads);
+    }
+    if ('get_downloads' in payload) {
+      return parseRpcCount((payload as { get_downloads: unknown }).get_downloads);
+    }
   }
 
   return null;
@@ -140,11 +161,44 @@ async function withTimeout<T>(promise: PromiseLike<T>, timeoutMs: number): Promi
   }
 }
 
+async function readCurrentCount(
+  supabaseUrl: string,
+  supabaseKey: string
+): Promise<number | null> {
+  try {
+    const supabase = createClient(supabaseUrl, supabaseKey, {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+      },
+    });
+
+    const { data, error } = await withTimeout(
+      supabase.rpc('get_downloads', { row_id: STATS_ROW_ID }),
+      RPC_TIMEOUT_MS
+    );
+
+    if (error) {
+      return lastKnownCount;
+    }
+
+    const parsed = parseRpcCount(data);
+    if (parsed !== null) {
+      lastKnownCount = parsed;
+    }
+    return parsed ?? lastKnownCount;
+  } catch {
+    return lastKnownCount;
+  }
+}
+
 export default async function handler(
   req: VercelRequest,
   res: VercelResponse
 ): Promise<VercelResponse> {
-  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  res.setHeader('CDN-Cache-Control', 'no-store');
+  res.setHeader('Vercel-CDN-Cache-Control', 'no-store');
 
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -157,25 +211,33 @@ export default async function handler(
     return res.status(200).json({
       count: null,
       downloadUrl,
-    });
-  }
-
-  const clientIp = extractClientIp(req);
-  const now = Date.now();
-
-  if (isIpRateLimited(clientIp, now)) {
-    return res.status(200).json({
-      count: null,
-      downloadUrl,
+      deduplicated: true,
     });
   }
 
   const supabaseUrl = process.env.SUPABASE_URL;
   const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const clientHash = buildAnonymousClientHash(req);
+  const now = Date.now();
+
+  if (isHashInCooldown(clientHash, now)) {
+    const currentCount =
+      supabaseUrl && supabaseServiceRoleKey
+        ? await readCurrentCount(supabaseUrl, supabaseServiceRoleKey)
+        : lastKnownCount;
+
+    return res.status(200).json({
+      count: currentCount,
+      downloadUrl,
+      deduplicated: true,
+    });
+  }
+
+  recordClientHash(clientHash, now);
 
   if (!supabaseUrl || !supabaseServiceRoleKey) {
     return res.status(200).json({
-      count: null,
+      count: lastKnownCount,
       downloadUrl,
     });
   }
@@ -195,18 +257,23 @@ export default async function handler(
 
     if (error) {
       return res.status(200).json({
-        count: null,
+        count: lastKnownCount,
         downloadUrl,
       });
     }
 
+    const updatedCount = parseRpcCount(data);
+    if (updatedCount !== null) {
+      lastKnownCount = updatedCount;
+    }
+
     return res.status(200).json({
-      count: parseRpcCount(data),
+      count: updatedCount,
       downloadUrl,
     });
   } catch {
     return res.status(200).json({
-      count: null,
+      count: lastKnownCount,
       downloadUrl,
     });
   }

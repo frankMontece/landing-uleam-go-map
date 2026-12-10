@@ -5,4 +5,5 @@ export interface DownloadStatsResponse {
 export interface TriggerDownloadResponse {
   readonly count: number | null;
   readonly downloadUrl: string;
+  readonly deduplicated?: boolean;
 }

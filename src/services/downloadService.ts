@@ -5,7 +5,8 @@ import type {
 
 const DOWNLOADS_ENDPOINT = '/api/downloads';
 const TRIGGER_DOWNLOAD_ENDPOINT = '/api/download';
-const PUBLIC_FALLBACK_APK_URL =
+
+export const PUBLIC_FALLBACK_APK_URL =
   'https://github.com/WinterPovea/nav-uleam-campus/releases/download/v1.0.0/Uleam_Go_Map.apk';
 
 const ALLOWED_APK_HOSTS = new Set([
@@ -73,38 +74,26 @@ export async function fetchDownloadCount(
 }
 
 export async function registerAndGetDownload(): Promise<TriggerDownloadResponse> {
-  try {
-    const response = await fetch(TRIGGER_DOWNLOAD_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-      },
-      cache: 'no-store',
-    });
+  const response = await fetch(TRIGGER_DOWNLOAD_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json',
+    },
+    cache: 'no-store',
+  });
 
-    if (!response.ok) {
-      return {
-        count: null,
-        downloadUrl: PUBLIC_FALLBACK_APK_URL,
-      };
-    }
-
-    const payload: unknown = await response.json();
-    if (!isRecord(payload)) {
-      return {
-        count: null,
-        downloadUrl: PUBLIC_FALLBACK_APK_URL,
-      };
-    }
-
-    return {
-      count: normalizeCount(payload.count),
-      downloadUrl: sanitizeDownloadUrl(payload.downloadUrl),
-    };
-  } catch {
-    return {
-      count: null,
-      downloadUrl: PUBLIC_FALLBACK_APK_URL,
-    };
+  if (!response.ok) {
+    throw new Error(`Download endpoint returned HTTP ${response.status}`);
   }
+
+  const payload: unknown = await response.json();
+  if (!isRecord(payload)) {
+    throw new Error('Invalid download response payload');
+  }
+
+  return {
+    count: normalizeCount(payload.count),
+    downloadUrl: sanitizeDownloadUrl(payload.downloadUrl),
+    deduplicated: payload.deduplicated === true,
+  };
 }

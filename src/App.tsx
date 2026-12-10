@@ -8,11 +8,35 @@ import { MetricsBand } from './components/MetricsBand';
 import { Navbar } from './components/Navbar';
 import { ProjectInfoSection } from './components/ProjectInfoSection';
 import {
+  PUBLIC_FALLBACK_APK_URL,
   fetchDownloadCount,
   registerAndGetDownload,
 } from './services/downloadService';
 
 const POLLING_INTERVAL_MS = 30_000;
+const DOWNLOAD_STORAGE_KEY = 'uleam_go_map_downloaded_at';
+const CLIENT_DEDUP_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+function hasRecentClientDownload(): boolean {
+  try {
+    const raw = window.localStorage.getItem(DOWNLOAD_STORAGE_KEY);
+    if (!raw) {
+      return false;
+    }
+    const timestamp = Number.parseInt(raw, 10);
+    return Number.isFinite(timestamp) && Date.now() - timestamp < CLIENT_DEDUP_WINDOW_MS;
+  } catch {
+    return false;
+  }
+}
+
+function markClientDownload(): void {
+  try {
+    window.localStorage.setItem(DOWNLOAD_STORAGE_KEY, String(Date.now()));
+  } catch {
+    // Ignorar en entornos sin acceso a localStorage
+  }
+}
 
 function triggerBrowserDownload(url: string): void {
   const link = document.createElement('a');
@@ -75,15 +99,32 @@ export function App() {
       return;
     }
 
+    if (hasRecentClientDownload()) {
+      triggerBrowserDownload(PUBLIC_FALLBACK_APK_URL);
+      return;
+    }
+
     setIsDownloading(true);
     setDownloadCount((prev) => prev + 1);
 
     try {
-      const { count, downloadUrl } = await registerAndGetDownload();
-      if (count !== null) {
-        setDownloadCount(count);
+      const { count, downloadUrl, deduplicated } = await registerAndGetDownload();
+      markClientDownload();
+
+      if (deduplicated) {
+        if (count !== null) {
+          setDownloadCount(count);
+        } else {
+          setDownloadCount((prev) => Math.max(0, prev - 1));
+        }
+      } else if (count !== null) {
+        setDownloadCount((prev) => Math.max(prev, count));
       }
+
       triggerBrowserDownload(downloadUrl);
+    } catch {
+      setDownloadCount((prev) => Math.max(0, prev - 1));
+      triggerBrowserDownload(PUBLIC_FALLBACK_APK_URL);
     } finally {
       setIsDownloading(false);
     }
